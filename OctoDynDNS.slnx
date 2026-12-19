@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/DynamicDns/DynamicDns.csproj" />
+  <Project Path="tests/DynamicDns.Tests/DynamicDns.Tests.csproj" />
+</Solution>

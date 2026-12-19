@@ -1,0 +1,18 @@
+@page "/"
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <base href="/" />
+    <title>OctoDynDNS</title>
+    <link rel="icon" href="octopus.svg" />
+    <link rel="stylesheet" href="@Assets["app.css"]" />
+    <script src="@Assets["preferences.js"]"></script>
+    <ImportMap />
+</head>
+<body>
+    <Dashboard @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+    <script src="@Assets["_framework/blazor.web.js"]"></script>
+</body>
+</html>

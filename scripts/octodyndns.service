@@ -1,0 +1,23 @@
+[Unit]
+Description=OctoDynDNS automatic IPv4 updates
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=octodyndns
+Group=octodyndns
+StateDirectory=octodyndns
+StateDirectoryMode=0700
+Environment=DDNS_STATE=/var/lib/octodyndns
+Environment=HOME=/var/lib/octodyndns
+WorkingDirectory=/opt/octodyndns/current
+ExecStart=/opt/octodyndns/current/OctoDynDNS
+Restart=on-failure
+RestartSec=15
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,273 @@
+@implements IDisposable
+@inject DnsWorker Worker
+@inject IJSRuntime JS
+
+<header class="border-b border-edge bg-panel">
+    <div class="page flex min-h-16 items-center justify-between gap-3">
+        <div class="flex items-center gap-2 text-xl font-bold tracking-tight">
+            <img src="octopus.svg" class="size-9" alt="" />
+            <span>Octo<span class="text-brand">DynDNS</span></span>
+        </div>
+        <div class="flex items-center gap-2">
+            <button class="utility" id="language" aria-label="@T("Switch to French", "Passer à l’anglais")"
+                    @onclick="ToggleLanguage"><Icon Name="language" />@(french ? "FR" : "EN")</button>
+            <span class="h-5 border-l border-edge"></span>
+            <button class="utility" id="theme" @onclick="ToggleTheme"
+                    aria-label="@(dark ? T("Light theme", "Thème clair") : T("Dark theme", "Thème sombre"))">
+                <Icon Name="@(dark ? "sun" : "moon")" />
+            </button>
+        </div>
+    </div>
+</header>
+<main class="page grid gap-6 py-6 sm:py-8">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+            <h1 class="text-2xl font-bold tracking-tight sm:text-3xl">@T("DNS configuration", "Configuration DNS")</h1>
+            <p class="mt-1 text-muted">@T("Keep your DNS entries pointed at your public IPv4 address.", "Faites pointer vos entrées DNS vers votre adresse IPv4 publique.")</p>
+        </div>
+        <div class="actions flex flex-wrap gap-3">
+            <button id="test" class="button" disabled="@Busy" @onclick="Preview">
+                <Icon Name="test" />@(testing ? T("Testing…", "Test en cours…") : T("Test setup", "Tester"))
+            </button>
+            <button id="save" class="button primary" disabled="@Busy" @onclick="Save">
+                <Icon Name="save" />@(saving ? T("Saving…", "Enregistrement…") : T("Save settings", "Enregistrer"))
+            </button>
+        </div>
+    </div>
+    @if (problem != Problem.None)
+    {
+        <p class="notice failure" role="alert" id="message">@Explain(problem)</p>
+    }
+    else if (preview is not null || saved)
+    {
+        <p class="notice" role="status" id="message">
+            @if (preview is not null)
+            {
+                <span>@T("Read-only test", "Test en lecture seule") · @preview.Entries.Length @T("checked", "vérifiées") ·
+                    @preview.Failures @T("failed", "en échec") · @T("No DNS changes made.", "Aucune modification DNS.")</span>
+                if (draft.Api == DnsApi.DynDns2)
+                {
+                    <span>@T("DynDNS2 credentials are only checked during an update.", "Les identifiants DynDNS2 sont vérifiés uniquement lors d’une mise à jour.")</span>
+                }
+            }
+            else
+            {
+                <span>@T("Settings saved.", "Paramètres enregistrés.")</span>
+            }
+        </p>
+    }
+    <fieldset class="layout" disabled="@Busy" @oninput="ClearNotice" @onchange="ClearNotice"
+              aria-label="@T("DNS settings", "Paramètres DNS")" aria-describedby="@(problem == Problem.None ? null : "message")">
+        <div class="stack">
+            <section class="panel">
+                <h2><span class="tile"><Icon Name="server" /></span>@T("DNS provider", "Fournisseur DNS")</h2>
+                <div class="fields">
+                    <label>
+                        @T("API type", "Type d’API")
+                        <select id="api" @bind="draft.Api" @bind:after="ChangeApi">
+                            <option value="JsonV3">JSON v3 · @T("API key pair", "Paire de clés API")</option>
+                            <option value="RestV4">REST v4 · @T("Bearer token", "Jeton Bearer")</option>
+                            <option value="DynDns2">DynDNS2 · @T("Basic auth", "Authentification de base")</option>
+                        </select>
+                    </label>
+                    <label>
+                        @(draft.Api == DnsApi.DynDns2 ? T("Update URL", "URL de mise à jour") : T("API base URL", "URL de base de l’API"))
+                        <input id="endpoint" type="url" @bind="draft.Endpoint" placeholder="@EndpointExample"
+                               aria-invalid="@(problem == Problem.Endpoint ? "true" : null)" />
+                    </label>
+                    @if (draft.Api != DnsApi.RestV4)
+                    {
+                        <label>
+                            @(draft.Api == DnsApi.JsonV3 ? T("API key", "Clé API") : T("Username", "Nom d’utilisateur"))
+                            <input id="key" type="password" @bind="draft.Key" autocomplete="new-password" placeholder="@KeyHint" />
+                        </label>
+                    }
+                    <label>
+                        @SecretLabel
+                        <input id="secret" type="password" @bind="draft.Secret" autocomplete="new-password" placeholder="@KeyHint" />
+                    </label>
+                </div>
+                <p class="hint flex items-center gap-2"><Icon Name="lock" />@T("Credentials stay on this server and go only to the configured endpoints.", "Les identifiants sont conservés ici et transmis uniquement aux API configurées.")</p>
+            </section>
+            <section class="panel" id="entries">
+                <h2><span class="tile"><Icon Name="list" /></span>@T("DNS entries", "Entrées DNS")
+                    <span class="count">@draft.Entries.Count</span>
+                </h2>
+                <form class="entry-form" @onsubmit="AddEntry" @onsubmit:preventDefault>
+                    <label for="name">
+                        @T("Full DNS name", "Nom DNS complet")
+                        <input id="name" @bind="pending" @bind:event="oninput" placeholder="home.example.org"
+                               autocapitalize="none" autocomplete="off" spellcheck="false" aria-describedby="entry-hint"
+                               aria-invalid="@(problem is Problem.Hostname or Problem.Duplicate ? "true" : null)" />
+                    </label>
+                    <button type="submit" id="add" class="button" disabled="@string.IsNullOrWhiteSpace(pending)">
+                        <Icon Name="plus" />@T("Add entry", "Ajouter")
+                    </button>
+                </form>
+                <p class="hint" id="entry-hint">
+                    @(draft.Api == DnsApi.DynDns2
+                        ? T("Use a full hostname. DynDNS2 cannot verify wildcard records.", "Utilisez un nom complet. DynDNS2 ne peut pas vérifier les entrées génériques.")
+                        : T("Add existing A records such as example.org, *.example.org or home.example.net.", "Ajoutez des entrées A existantes : example.org, *.example.org ou maison.example.net."))
+                    @T("Save to apply changes.", "Enregistrez pour appliquer les changements.")
+                </p>
+                @if (draft.Entries.Count > 0)
+                {
+                    <ul class="entry-list">
+                        @foreach (string name in draft.Entries)
+                        {
+                            EntryStatus? entry = status.Find(name);
+                            SyncResult? test = preview?.Entries.FirstOrDefault((SyncResult result) => result.Name == name);
+                            SyncResult? latest = test ?? entry?.Latest;
+                            <li class="entry" @key="name">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <strong class="wrap-anywhere">@name</strong>
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <span class="badge @ResultClass(latest)">@ResultLabel(latest)</span>
+                                        <button type="button" class="utility check-entry" aria-label="@($"{T("Test", "Tester")} {name}")"
+                                                @onclick="() => TestEntry(name)"><Icon Name="test" />@T("Test", "Tester")</button>
+                                        <button type="button" class="utility remove-entry" aria-label="@($"{T("Remove", "Retirer")} {name}")"
+                                                @onclick="() => RemoveEntry(name)"><Icon Name="remove" /></button>
+                                    </div>
+                                </div>
+                                @if (latest is not null)
+                                {
+                                    <div class="grid gap-1 text-sm" role="status">
+                                        <span class="hint tabular-nums">
+                                            @if (test is not null)
+                                            {
+                                                <strong class="text-brand">@T("Read-only test", "Test en lecture seule") · </strong>
+                                            }
+                                            @Describe(latest)
+                                        </span>
+                                        @if (latest.Problem != Problem.None)
+                                        {
+                                            <span class="text-danger">@Explain(latest.Problem)</span>
+                                        }
+                                    </div>
+                                }
+                                @if (entry is { History.Length: > 0 })
+                                {
+                                    <details>
+                                        <summary>@T("Recent checks", "Contrôles récents") (@entry.History.Length)</summary>
+                                        <ol class="grid gap-3 pt-2 text-sm">
+                                            @foreach (SyncResult check in entry.History)
+                                            {
+                                                <li>
+                                                    <span class="font-medium">@ResultLabel(check)</span> · @Describe(check)
+                                                    @if (check.Problem != Problem.None)
+                                                    {
+                                                        <p class="text-danger">@Explain(check.Problem)</p>
+                                                    }
+                                                </li>
+                                            }
+                                        </ol>
+                                    </details>
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+            <section class="panel">
+                <h2><span class="tile"><Icon Name="globe" /></span>@T("IP detection", "Détection de l’adresse IP")</h2>
+                <div class="choices" role="group" aria-label="@T("IP source", "Source de l’adresse IP")">
+                    <button id="public" aria-pressed="@(draft.Source == IpSource.Public ? "true" : "false")"
+                            @onclick="() => SetSource(IpSource.Public)">
+                        <Icon Name="globe" />@T("Public IP lookup", "IP publique")
+                    </button>
+                    <button id="router" aria-pressed="@(draft.Source == IpSource.Router ? "true" : "false")"
+                            @onclick="() => SetSource(IpSource.Router)">
+                        <Icon Name="router" />@T("Router API", "API du routeur")
+                    </button>
+                </div>
+                @if (draft.Source == IpSource.Public)
+                {
+                    <label>
+                        @T("Lookup URL", "URL de détection")
+                        <input id="lookup" type="url" @bind="draft.PublicUrl" />
+                        <span class="hint">@T("Use an HTTPS service that returns your IPv4 as plain text. No router access needed.", "Utilisez un service HTTPS qui renvoie votre IPv4 en texte brut. Aucun accès au routeur requis.")</span>
+                    </label>
+                }
+                else
+                {
+                    <div class="fields">
+                        <label>
+                            @T("Router API URL", "URL de l’API du routeur")
+                            <input id="router-url" type="url" @bind="draft.RouterUrl" placeholder="https://192.168.1.1/api/status" />
+                        </label>
+                        <label>
+                            @T("IPv4 JSON path", "Chemin JSON de l’IPv4")
+                            <input id="path" @bind="draft.JsonPath" placeholder="wan.ip" />
+                        </label>
+                        <label>
+                            @T("Authentication", "Authentification")
+                            <select id="auth" @bind="draft.Auth" @bind:after="ClearRouterKey">
+                                <option value="None">@T("None", "Aucune")</option>
+                                <option value="ApiKey">X-API-Key</option>
+                                <option value="Bearer">Bearer</option>
+                            </select>
+                        </label>
+                        @if (draft.Auth != RouterAuth.None)
+                        {
+                            <label>
+                                @T("Router key or token", "Clé ou jeton du routeur")
+                                <input id="router-key" type="password" @bind="draft.RouterKey" autocomplete="new-password"
+                                       placeholder="@(draft.SameRouter(original) ? KeyHintSaved : "")" />
+                            </label>
+                        }
+                    </div>
+                    <label>
+                        @T("Certificate SHA-256 fingerprint (optional)", "Empreinte SHA-256 du certificat (facultative)")
+                        <input id="pin" @bind="draft.Fingerprint" placeholder="AA:BB:CC:…" />
+                        <span class="hint">@T("For a self-signed router certificate, verify its fingerprint before entering it.", "Pour un certificat autosigné, vérifiez l’empreinte avant de la saisir.")</span>
+                    </label>
+                }
+            </section>
+        </div>
+        <aside class="stack">
+            <section class="panel" id="status" aria-live="polite">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h2><Icon Name="pulse" />@T("Sync status", "État de synchro")</h2>
+                    <span class="badge @SummaryClass">@Summary</span>
+                </div>
+                <NetworkArt />
+                <dl class="details">
+                    @if (status.Entries.Length > 0)
+                    {
+                        <div><dt>@T("Active mode", "Mode actif")</dt><dd>@(status.Automatic ? T("Automatic", "Automatique") : T("Monitor only", "Surveillance"))</dd></div>
+                    }
+                    <div><dt>@T("Public IPv4", "IPv4 publique")</dt><dd>@(status.PublicIp ?? "—")</dd></div>
+                    <div><dt>@T("Saved entries", "Entrées enregistrées")</dt><dd>@status.Entries.Length</dd></div>
+                    <div><dt>@T("Last check", "Dernier contrôle")</dt><dd>@(status.CheckedAt?.ToString("HH:mm:ss 'UTC'") ?? T("Never", "Jamais"))</dd></div>
+                </dl>
+                @if (status.Failures > 0)
+                {
+                    <p class="hint">@T("Failed entries will be checked again on schedule.", "Les entrées en échec seront revérifiées au prochain contrôle.")</p>
+                }
+            </section>
+            <section class="panel">
+                <h2><Icon Name="time" />@T("Schedule", "Planification")</h2>
+                <label>
+                    @T("Check interval", "Fréquence des contrôles")
+                    <select id="minutes" @bind="draft.Minutes">
+                        @foreach (int minutes in new int[] { 1, 5, 10, 15, 30, 60 })
+                        {
+                            <option value="@minutes">@T($"Every {minutes} min", $"Toutes les {minutes} min")</option>
+                        }
+                    </select>
+                </label>
+                <div class="grid gap-2">
+                    <label class="switch">
+                        @T("Automatic updates", "Mises à jour automatiques")
+                        <input type="checkbox" role="switch" id="automatic" @bind="draft.Automatic" />
+                    </label>
+                    <p class="hint">
+                        @(draft.Automatic
+                            ? T("Saving enables DNS writes immediately and whenever your IP changes.", "L’enregistrement active les mises à jour DNS immédiates et à chaque changement d’IP.")
+                            : T("Monitor only. DNS records won’t change while this is off.", "Surveillance seule. Les enregistrements DNS restent inchangés."))
+                    </p>
+                </div>
+            </section>
+        </aside>
+    </fieldset>
+</main>
