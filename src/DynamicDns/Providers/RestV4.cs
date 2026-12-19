@@ -42,7 +42,7 @@ internal sealed class RestV4 : IDnsProvider
         return new AddressRecord(id, row.Content, zone);
     }
 
-    public async Task UpdateAsync(AddressRecord record, string address, CancellationToken token)
+    public async Task<EditResult> UpdateAsync(AddressRecord record, string address, CancellationToken token)
     {
         using HttpRequestMessage request = new(HttpMethod.Patch,
             $"{settings.Endpoint}/zones/{record.Zone}/dns_records/{record.Id}");
@@ -50,6 +50,7 @@ internal sealed class RestV4 : IDnsProvider
         Reply<Row> reply = await SendAsync<Row>(request, token);
         if (reply.Result?.Id != record.Id || reply.Result.Content != address)
             throw new SyncException(Problem.Provider);
+        return EditResult.Accepted;
     }
 
     private async Task<Reply<T>> SendAsync<T>(HttpRequestMessage request, CancellationToken token)

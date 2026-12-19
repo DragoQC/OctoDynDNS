@@ -48,7 +48,13 @@ public partial class Dashboard
 
     private void ChangeApi()
     {
-        draft.Endpoint = draft.Key = draft.Secret = "";
+        draft.Endpoint = draft.RecordUrl = draft.Key = draft.Secret = "";
+        draft.Automatic = false;
+    }
+
+    private void ChangeRecordUrl()
+    {
+        draft.Key = draft.Secret = "";
         draft.Automatic = false;
     }
 
@@ -150,13 +156,15 @@ public partial class Dashboard
     };
 
     private bool HasDifferences => status.Entries.Any((EntryStatus entry) => entry.Latest?.Outcome == Outcome.WouldUpdate);
-    private string SummaryClass => status.CheckedAt is null ? "" : status.Failures > 0 ? "failure" : HasDifferences ? "warning" : "healthy";
+    private bool HasWarnings => status.Entries.Any((EntryStatus entry) => entry.Latest?.Problem == Problem.Warning);
+    private string SummaryClass => status.CheckedAt is null ? "" : status.Failures > 0 ? "failure" : HasDifferences || HasWarnings ? "warning" : "healthy";
     private string Summary => status.Entries.Length == 0 ? T("No entries", "Aucune entrée") :
         status.CheckedAt is null ? T("Checking…", "Vérification…") :
         status.Failures > 0 ? T($"{status.Failures} failed", $"{status.Failures} en échec") :
+        HasWarnings ? T("Check warnings", "Avertissements") :
         HasDifferences ? T("IP differs", "IP différente") : T("In sync", "Synchronisé");
 
-    private static string ResultClass(SyncResult? result) => result?.Outcome switch
+    private static string ResultClass(SyncResult? result) => result?.Problem == Problem.Warning ? "warning" : result?.Outcome switch
     {
         Outcome.Failed => "failure",
         Outcome.WouldUpdate => "warning",
@@ -164,14 +172,15 @@ public partial class Dashboard
         _ => ""
     };
 
-    private string ResultLabel(SyncResult? result) => result?.Outcome switch
-    {
-        Outcome.Failed => T("Check failed", "Échec"),
-        Outcome.WouldUpdate => T("IP differs", "IP différente"),
-        Outcome.Updated => T("Updated", "À jour"),
-        Outcome.Unchanged => T("In sync", "Synchronisé"),
-        _ => T("Pending", "En attente")
-    };
+    private string ResultLabel(SyncResult? result) => result?.Problem == Problem.Warning
+        ? T("Updated with warning", "Mise à jour avec avertissement") : result?.Outcome switch
+        {
+            Outcome.Failed => T("Check failed", "Échec"),
+            Outcome.WouldUpdate => T("IP differs", "IP différente"),
+            Outcome.Updated => T("Updated", "À jour"),
+            Outcome.Unchanged => T("In sync", "Synchronisé"),
+            _ => T("Pending", "En attente")
+        };
 
     private string Describe(SyncResult check)
     {
@@ -198,6 +207,7 @@ public partial class Dashboard
         Problem.Duplicate => T("This name is already in the list.", "Ce nom est déjà dans la liste."),
         Problem.NoEntries => T("Add a DNS entry to test.", "Ajoutez une entrée DNS à tester."),
         Problem.Endpoint => T("Enter the provider’s HTTPS URL without credentials or query parameters.", "Saisissez l’URL HTTPS du fournisseur sans identifiants ni paramètres."),
+        Problem.RecordUrl => T("Updates require a separate HTTPS record lookup URL on the same host and port.", "Les mises à jour nécessitent une URL de lecture HTTPS distincte sur le même hôte et le même port."),
         Problem.Zone => T("No matching DNS zone is visible to this API key.", "Aucune zone DNS correspondante n’est visible avec cette clé API."),
         Problem.Missing => T("No A record found. Create it at the provider or check the spelling.", "Entrée A introuvable. Créez-la chez le fournisseur ou vérifiez le nom."),
         Problem.AccessDisabled => T("API access is disabled for this domain. Enable it in the provider’s domain settings.", "L’accès API est désactivé pour ce domaine. Activez-le chez le fournisseur."),

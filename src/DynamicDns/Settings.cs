@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace DynamicDns;
@@ -11,6 +12,7 @@ internal sealed class Settings
 {
     public DnsApi Api { get; set; }
     public string Endpoint { get; set; } = "";
+    public string RecordUrl { get; set; } = "";
     public List<string> Entries { get; set; } = [];
     public string Key { get; set; } = "";
     public string Secret { get; set; } = "";
@@ -51,7 +53,11 @@ internal sealed class Settings
         Entries.Add(name);
     }
 
-    public bool SameProvider(Settings other) => Api == other.Api && Endpoint == other.Endpoint;
+    [JsonIgnore]
+    public bool ResolverOnly => Api == DnsApi.DynDns2 && string.IsNullOrWhiteSpace(RecordUrl);
+
+    public bool SameProvider(Settings other) =>
+        Api == other.Api && Endpoint == other.Endpoint && RecordUrl == other.RecordUrl;
     public bool SameRouter(Settings other) =>
         Source == other.Source && RouterUrl == other.RouterUrl && Auth == other.Auth && Fingerprint == other.Fingerprint;
 
@@ -61,6 +67,7 @@ internal sealed class Settings
         copy.Entries = [];
         foreach (string name in Entries) copy.AddEntry(name);
         copy.Endpoint = Api == DnsApi.DynDns2 ? Endpoint.Trim() : Endpoint.Trim().TrimEnd('/');
+        copy.RecordUrl = Api == DnsApi.DynDns2 ? RecordUrl.Trim() : "";
         copy.Fingerprint = Fingerprint.Trim().Replace(":", "");
         if (saved is not null && copy.SameProvider(saved))
         {
@@ -70,6 +77,7 @@ internal sealed class Settings
         if (saved is not null && copy.SameRouter(saved) && copy.RouterKey == "")
             copy.RouterKey = saved.RouterKey;
         if (Api == DnsApi.RestV4) copy.Key = "";
+        if (copy.ResolverOnly) copy.Endpoint = copy.Key = copy.Secret = "";
         if (Source != IpSource.Router || Auth == RouterAuth.None) copy.RouterKey = "";
         copy.Validate();
         return copy;
@@ -79,10 +87,18 @@ internal sealed class Settings
     {
         if (!Enum.IsDefined(Api) || !Enum.IsDefined(Source) || !Enum.IsDefined(Auth) || Minutes is < 1 or > 1440)
             throw new SyncException(Problem.Settings);
-        if (!Https(Endpoint)) throw new SyncException(Problem.Endpoint);
-        if (!Credential(Secret) || (Api != DnsApi.RestV4 && !Credential(Key)) ||
-            (Api == DnsApi.DynDns2 && Key.Contains(':')))
-            throw new SyncException(Problem.Credentials);
+        if (ResolverOnly)
+        {
+            if (Automatic) throw new SyncException(Problem.RecordUrl);
+        }
+        else
+        {
+            if (!Https(Endpoint)) throw new SyncException(Problem.Endpoint);
+            if (Api == DnsApi.DynDns2 && !SeparateRecordApi()) throw new SyncException(Problem.RecordUrl);
+            if (!Credential(Secret) || (Api != DnsApi.RestV4 && !Credential(Key)) ||
+                (Api == DnsApi.DynDns2 && Key.Contains(':')))
+                throw new SyncException(Problem.Credentials);
+        }
         if (Source == IpSource.Public)
         {
             if (!Https(PublicUrl)) throw new SyncException(Problem.SourceUrl);
@@ -94,6 +110,15 @@ internal sealed class Settings
         if (!Regex.IsMatch(JsonPath, @"\A[\w-]+(\.[\w-]+)*\z")) throw new SyncException(Problem.Path);
         if (Fingerprint != "" && (Fingerprint.Length != 64 || !Fingerprint.All(Uri.IsHexDigit)))
             throw new SyncException(Problem.Certificate);
+    }
+
+    private bool SeparateRecordApi()
+    {
+        if (!Https(RecordUrl)) return false;
+        Uri read = new(RecordUrl);
+        Uri write = new(Endpoint);
+        return read.Authority == write.Authority &&
+            !string.Equals(read.LocalPath.TrimEnd('/'), write.LocalPath.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool Https(string value) =>

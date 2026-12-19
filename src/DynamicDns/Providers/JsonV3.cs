@@ -42,12 +42,12 @@ internal sealed class JsonV3 : IDnsProvider
         return new AddressRecord(record.Id.ToString(CultureInfo.InvariantCulture), record.Content, zone);
     }
 
-    public async Task UpdateAsync(AddressRecord record, string address, CancellationToken token)
+    public async Task<EditResult> UpdateAsync(AddressRecord record, string address, CancellationToken token)
     {
         using HttpRequestMessage request = new(HttpMethod.Post, $"{settings.Endpoint}/dns/edit/{record.Zone}/{record.Id}");
         request.Content = JsonContent.Create(new ContentEdit(address));
         Reply reply = await SendAsync(request, token);
-        if (reply.Warnings is { Length: > 0 }) throw new SyncException(Problem.Warning);
+        return reply.Warnings is { Length: > 0 } ? EditResult.AcceptedWithWarning : EditResult.Accepted;
     }
 
     private async Task<Reply> SendAsync(HttpRequestMessage request, CancellationToken token)

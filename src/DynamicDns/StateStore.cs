@@ -28,6 +28,8 @@ internal sealed class StateStore(string directory)
             settings.AddEntry(record.GetString() == "@" ? domain.GetString() ?? "" : $"{record}.{domain}");
             settings.Automatic = false;
         }
+        // A legacy DynDNS2 profile has no API for verifying the exact record.
+        if (settings.ResolverOnly) settings.Automatic = false;
         return settings.Prepare();
     }
 

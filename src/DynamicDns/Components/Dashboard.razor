@@ -45,9 +45,9 @@
             {
                 <span>@T("Read-only test", "Test en lecture seule") · @preview.Entries.Length @T("checked", "vérifiées") ·
                     @preview.Failures @T("failed", "en échec") · @T("No DNS changes made.", "Aucune modification DNS.")</span>
-                if (draft.Api == DnsApi.DynDns2)
+                if (draft.ResolverOnly)
                 {
-                    <span>@T("DynDNS2 credentials are only checked during an update.", "Les identifiants DynDNS2 sont vérifiés uniquement lors d’une mise à jour.")</span>
+                    <span>@T("System DNS lookup only.", "Lecture par le résolveur DNS du système uniquement.")</span>
                 }
             }
             else
@@ -70,24 +70,42 @@
                             <option value="DynDns2">DynDNS2 · @T("Basic auth", "Authentification de base")</option>
                         </select>
                     </label>
-                    <label>
-                        @(draft.Api == DnsApi.DynDns2 ? T("Update URL", "URL de mise à jour") : T("API base URL", "URL de base de l’API"))
-                        <input id="endpoint" type="url" @bind="draft.Endpoint" placeholder="@EndpointExample"
-                               aria-invalid="@(problem == Problem.Endpoint ? "true" : null)" />
-                    </label>
-                    @if (draft.Api != DnsApi.RestV4)
+                    @if (draft.Api == DnsApi.DynDns2)
                     {
                         <label>
-                            @(draft.Api == DnsApi.JsonV3 ? T("API key", "Clé API") : T("Username", "Nom d’utilisateur"))
-                            <input id="key" type="password" @bind="draft.Key" autocomplete="new-password" placeholder="@KeyHint" />
+                            @T("Record lookup URL", "URL de lecture des entrées")
+                            <input id="record-url" type="url" @bind="draft.RecordUrl" @bind:after="ChangeRecordUrl"
+                                   aria-invalid="@(problem == Problem.RecordUrl ? "true" : null)" placeholder="https://dns.test/records" />
                         </label>
                     }
-                    <label>
-                        @SecretLabel
-                        <input id="secret" type="password" @bind="draft.Secret" autocomplete="new-password" placeholder="@KeyHint" />
-                    </label>
+                    @if (!draft.ResolverOnly)
+                    {
+                        <label>
+                            @(draft.Api == DnsApi.DynDns2 ? T("Update URL", "URL de mise à jour") : T("API base URL", "URL de base de l’API"))
+                            <input id="endpoint" type="url" @bind="draft.Endpoint" placeholder="@EndpointExample"
+                                   aria-invalid="@(problem == Problem.Endpoint ? "true" : null)" />
+                        </label>
+                        @if (draft.Api != DnsApi.RestV4)
+                        {
+                            <label>
+                                @(draft.Api == DnsApi.JsonV3 ? T("API key", "Clé API") : T("Username", "Nom d’utilisateur"))
+                                <input id="key" type="password" @bind="draft.Key" autocomplete="new-password" placeholder="@KeyHint" />
+                            </label>
+                        }
+                        <label>
+                            @SecretLabel
+                            <input id="secret" type="password" @bind="draft.Secret" autocomplete="new-password" placeholder="@KeyHint" />
+                        </label>
+                    }
                 </div>
-                <p class="hint flex items-center gap-2"><Icon Name="lock" />@T("Credentials stay on this server and go only to the configured endpoints.", "Les identifiants sont conservés ici et transmis uniquement aux API configurées.")</p>
+                @if (draft.Api == DnsApi.DynDns2)
+                {
+                    <p class="hint">@T("DynDNS2 needs a separate JSON record API on the same server to verify updates. Leave it blank to monitor via system DNS only.", "DynDNS2 nécessite une API JSON distincte sur le même serveur pour vérifier les entrées. Laissez ce champ vide pour surveiller via le DNS du système.")</p>
+                }
+                @if (!draft.ResolverOnly)
+                {
+                    <p class="hint flex items-center gap-2"><Icon Name="lock" />@T("Credentials stay on this server and go only to the configured endpoints.", "Les identifiants sont conservés ici et transmis uniquement aux API configurées.")</p>
+                }
             </section>
             <section class="panel" id="entries">
                 <h2><span class="tile"><Icon Name="list" /></span>@T("DNS entries", "Entrées DNS")
@@ -141,7 +159,7 @@
                                         </span>
                                         @if (latest.Problem != Problem.None)
                                         {
-                                            <span class="text-danger">@Explain(latest.Problem)</span>
+                                            <span class="@(latest.Problem == Problem.Warning ? "text-warning" : "text-danger")">@Explain(latest.Problem)</span>
                                         }
                                     </div>
                                 }
@@ -156,7 +174,7 @@
                                                     <span class="font-medium">@ResultLabel(check)</span> · @Describe(check)
                                                     @if (check.Problem != Problem.None)
                                                     {
-                                                        <p class="text-danger">@Explain(check.Problem)</p>
+                                                        <p class="@(check.Problem == Problem.Warning ? "text-warning" : "text-danger")">@Explain(check.Problem)</p>
                                                     }
                                                 </li>
                                             }
@@ -259,10 +277,10 @@
                 <div class="grid gap-2">
                     <label class="switch">
                         @T("Automatic updates", "Mises à jour automatiques")
-                        <input type="checkbox" role="switch" id="automatic" @bind="draft.Automatic" />
+                        <input type="checkbox" role="switch" id="automatic" @bind="draft.Automatic" disabled="@draft.ResolverOnly" />
                     </label>
                     <p class="hint">
-                        @(draft.Automatic
+                        @(draft.ResolverOnly ? Explain(Problem.RecordUrl) : draft.Automatic
                             ? T("Saving enables DNS writes immediately and whenever your IP changes.", "L’enregistrement active les mises à jour DNS immédiates et à chaque changement d’IP.")
                             : T("Monitor only. DNS records won’t change while this is off.", "Surveillance seule. Les enregistrements DNS restent inchangés."))
                     </p>

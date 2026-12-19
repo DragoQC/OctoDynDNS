@@ -7,6 +7,7 @@
     --color-muted: var(--muted);
     --color-brand: var(--brand);
     --color-danger: var(--danger);
+    --color-warning: var(--warn);
 }
 
 @layer base {

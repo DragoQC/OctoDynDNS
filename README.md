@@ -34,9 +34,11 @@ Each row shows the latest UTC check, the DNS address and proposed change when av
 | --- | --- | --- |
 | JSON v3 | Base URL ending in `/api/json/v3`, API key, secret API key | Key-pair headers, `domain/listAll?domain=`, `dns/retrieveByNameType` and a content-only `dns/edit` by record ID |
 | REST v4 | Base URL such as `https://dns.test/client/v4`, bearer token | Zone lookup via `zones?name=`, then filtered GET and PATCH under `zones/{zoneId}/dns_records` |
-| DynDNS2 | Full update URL such as `https://dns.test/nic/update`, username, password or token | HTTP Basic auth, `hostname` and `myip`, and a `good` or `nochg` response with the requested IP |
+| DynDNS2 | For edits: a separate read API, full update URL, username and password or token | Same-origin JSON record lookup before every Basic-authenticated `hostname` and `myip` update |
 
-Use the real URL from your provider. The `.test` examples are placeholders. A JSON response alone doesn't establish compatibility. JSON v3 and REST v4 verify one exact existing A record per name. DynDNS2 has no authoritative lookup API: it uses the system resolver or a recent confirmed IP, skips wildcards and validates credentials only on update. Use a protocol with record lookup if you require API verification.
+Use the real URL from your provider. The `.test` examples are placeholders. A JSON response alone doesn't establish compatibility. JSON v3 and REST v4 verify one exact existing A record per name. An accepted edit with a warning counts as updated; check the provider's nameserver delegation.
+
+Plain DynDNS2 has no record lookup operation. It supports monitoring through the system resolver, skips wildcards and cannot write on its own. To use it for edits, the provider must also offer a **separate read-only** HTTPS API on the same host and port with the [documented JSON contract](architecture.md#protocol-boundaries). Both paths receive the same Basic credentials. Never put an update URL in the lookup field.
 
 ### IP detection
 

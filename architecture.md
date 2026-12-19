@@ -28,9 +28,9 @@ Blazor settings ─── test ──────────────► Dns
 | --- | --- | --- |
 | `JsonV3` | `GET /domain/listAll?domain={candidate}` with exact filtering and `X-API-Key` / `X-Secret-API-Key`; `GET /dns/retrieveByNameType/{domain}/A/{relative-name}` with an empty final segment for the apex | `POST /dns/edit/{domain}/{id}`. Require `status: SUCCESS`; surface a warning for provider advisories. |
 | `RestV4` | `GET /zones?name={candidate}`, then `GET /zones/{zone}/dns_records?type=A&name={hostname}&per_page=2` | `PATCH /zones/{zone}/dns_records/{id}`. Require `success`, the matching ID and content. |
-| `DynDns2` | One IPv4 from the OS resolver, or the last confirmed address during the 30-minute propagation window | Authenticated GET with hostname and IPv4. Accept only `good IP` or `nochg IP`. This protocol cannot inspect the provider's underlying record type, aliases or TTL. |
+| `DynDns2` | OS resolver in monitor-only mode, or a separate provider lookup API described below | Only with a verified API lookup: authenticated GET with hostname and IPv4. Accept only `good IP` or `nochg IP`. |
 
-DynDNS2 refuses wildcard names. It stores a 30-minute deadline per hostname with the endpoint in `receipts.json` before submitting. An unsuccessful or uncertain attempt suppresses more submissions for that target until the deadline, while scheduled checks continue. A confirmed address allows a different new address through immediately. The other adapters reread the record on the next check after an uncertain write.
+Outbound DynDNS2 refuses wildcard names. Its optional lookup is a provider-specific extension: `GET {recordUrl}?type=A&name={fullName}` must return e.g. `{"status":"SUCCESS","records":[{"name":"home.example.org","type":"A","content":"1.1.1.1"}]}`. Both paths use Basic authentication. Missing, multiple or mismatched results block edits. Old configurations without the extension load in monitor mode. Before submitting, the adapter stores a 30-minute deadline per hostname with the endpoint in `receipts.json`. An unsuccessful or uncertain attempt suppresses more submissions for that target until the deadline, while scheduled checks continue. A confirmed address allows a different new address through immediately. Every adapter rereads the record on the next check.
 
 ## Scheduling and trust
 

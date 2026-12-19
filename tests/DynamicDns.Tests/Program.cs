@@ -239,21 +239,63 @@ try
     Require(status.Entries.All((EntryStatus entry) => entry.History.Length == 10), "bounded history");
     Require(status.Configure(saved, true).Find("blocked.net") is null, "removed entries leave status");
 
+    batch.Entries = ["example.org"];
+    using HttpClient advisoryClient = new(new FakeHandler((HttpRequestMessage request) =>
+        request.RequestUri!.AbsolutePath switch
+        {
+            "/api/json/v3/domain/listAll" => Reply("""{"status":"SUCCESS","domains":[{"domain":"example.org","apiAccess":1}]}"""),
+            "/api/json/v3/dns/retrieveByNameType/example.org/A/" => Reply("""{"status":"SUCCESS","records":[{"type":"A","name":"example.org","id":2,"content":"1.1.1.1"}]}"""),
+            "/api/json/v3/dns/edit/example.org/2" => Reply("""{"status":"SUCCESS","warnings":["fixture-secret"]}"""),
+            _ => throw new Exception("unexpected request")
+        }));
+    CheckReport advisory = await DnsUpdater.CheckAsync(batch, sourceClient, new JsonV3(advisoryClient, batch), false, CancellationToken.None);
+    Require(advisory.Healthy && advisory.Entries is [{ Problem: Problem.Warning, Outcome: Outcome.Updated }] &&
+        status.Append(advisory).Entries[0].LastSuccess == advisory.Entries[0].CheckedAt &&
+        !JsonSerializer.Serialize(advisory).Contains("fixture-secret"), "accepted advisory, redacted and counted as success");
+
     Settings dyn = Example();
     dyn.Api = DnsApi.DynDns2;
     int submissions = 0;
+    int verified = 0;
     string answer = "good 8.8.8.8";
+    string lookupAnswer = """{"status":"SUCCESS","records":[]}""";
     using HttpClient client = new(new FakeHandler((HttpRequestMessage request) =>
     {
-        submissions++;
         Require(request.Headers.Authorization?.Scheme == "Basic", "basic auth");
+        if (request.RequestUri!.PathAndQuery == "/records?type=A&name=home.example.org")
+        {
+            verified++;
+            return Reply(lookupAnswer);
+        }
+        submissions++;
         Require(request.RequestUri!.Query == "?hostname=home.example.org&myip=8.8.8.8", "explicit hostname and IP");
         return Reply(answer);
     }));
+    foreach (string url in new[] { "", dyn.Endpoint, dyn.Endpoint + "/", "https://other.example/records", "https://provider.example:8443/read" })
+    {
+        dyn.RecordUrl = url;
+        try
+        {
+            dyn.Prepare();
+            throw new Exception("unsafe lookup URL");
+        }
+        catch (SyncException error) { Require(error.Reason == Problem.RecordUrl, "separate verified read endpoint"); }
+    }
+    dyn.RecordUrl = "";
+    store.Save(StateStore.ConfigFile, dyn);
+    Require(store.LoadSettings() is { Automatic: false, ResolverOnly: true, Secret: "" }, "resolver-only import disables edits");
+    dyn.RecordUrl = "https://provider.example/records";
+    dyn = dyn.Prepare();
+    Task<CheckReport> CheckDyn(bool preview) => DnsUpdater.CheckAsync(dyn, sourceClient, new DynDns2(client, dyn, store), preview, CancellationToken.None);
+    Require((await CheckDyn(false)).Entries[0].Problem == Problem.Missing && submissions == 0, "no update for missing record");
+    lookupAnswer = """{"status":"SUCCESS","records":[{"name":"other.example.org","type":"A","content":"1.1.1.1"}]}""";
+    Require((await CheckDyn(false)).Entries[0].Problem == Problem.Record && submissions == 0, "no update for a different name");
+    lookupAnswer = lookupAnswer.Replace("other.", "home.");
+    Require((await CheckDyn(true)).Entries[0].Outcome == Outcome.WouldUpdate && submissions == 0, "preview never calls the edit URL");
+    Require((await CheckDyn(false)).Entries[0].Outcome == Outcome.Updated && submissions == 1 && verified == 4, "verified DynDNS2 update");
     AddressRecord dynRecord = new("home.example.org", "1.1.1.1");
-    await new DynDns2(client, dyn, store).UpdateAsync(dynRecord, "8.8.8.8", CancellationToken.None);
-    AddressRecord confirmed = await new DynDns2(client, dyn, store).ReadAsync(dynRecord.Id, CancellationToken.None);
-    Require(confirmed.Address == "8.8.8.8" && submissions == 1, "use confirmed IP during DNS propagation");
+    lookupAnswer = lookupAnswer.Replace("1.1.1.1", "8.8.8.8");
+    Require((await CheckDyn(false)).Entries[0].Outcome == Outcome.Unchanged && verified == 5 && submissions == 1, "read again during cooldown");
     foreach (string reply in new[] { "good 8.8.8.8", "badauth", "911", "good 1.1.1.1" })
     {
         answer = reply;

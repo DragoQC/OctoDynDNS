@@ -11,7 +11,7 @@ internal enum Problem
 {
     None, Settings, Hostname, Duplicate, NoEntries, Endpoint, Zone, Credentials, SourceUrl, RouterKey, Path,
     Certificate, Address, Record, Missing, Provider, Warning, Wait, Rejected, SourceConnection, DnsConnection,
-    Timeout, Storage, AccessDisabled, DomainDenied, Scope, IpDenied, Unauthorized, RateLimit, Inactive, Wildcard
+    Timeout, Storage, AccessDisabled, DomainDenied, Scope, IpDenied, Unauthorized, RateLimit, Inactive, Wildcard, RecordUrl
 }
 
 internal enum Outcome { Failed, Unchanged, WouldUpdate, Updated }
@@ -82,17 +82,19 @@ internal sealed class DnsUpdater(StateStore store)
                 if (!IpLookup.IsIPv4(record.Address)) throw new SyncException(Problem.Record);
                 previous = record.Address;
                 Outcome outcome = Outcome.Unchanged;
+                Problem advisory = Problem.None;
                 if (previous != address)
                 {
                     outcome = Outcome.WouldUpdate;
                     if (!preview && settings.Automatic)
                     {
                         stage = Stage.Update;
-                        await provider.UpdateAsync(record, address, timeout.Token);
+                        EditResult edit = await provider.UpdateAsync(record, address, timeout.Token);
+                        if (edit == EditResult.AcceptedWithWarning) advisory = Problem.Warning;
                         outcome = Outcome.Updated;
                     }
                 }
-                results.Add(new SyncResult(name, outcome, address, previous, stage));
+                results.Add(new SyncResult(name, outcome, address, previous, stage, advisory));
             }
             catch (Exception error) when (IsExpected(error, token))
             {

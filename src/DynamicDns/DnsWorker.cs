@@ -5,7 +5,7 @@ internal sealed record EntryStatus(string Name, DateTimeOffset? LastSuccess, Syn
     public SyncResult? Latest => History.FirstOrDefault();
 
     public EntryStatus Append(SyncResult result) => new(Name,
-        result.Problem == Problem.None ? result.CheckedAt : LastSuccess, [result, .. History.Take(9)]);
+        result.Outcome == Outcome.Failed ? LastSuccess : result.CheckedAt, [result, .. History.Take(9)]);
 }
 
 internal sealed record ServiceStatus(bool Automatic, string? PublicIp, DateTimeOffset? CheckedAt, EntryStatus[] Entries)
